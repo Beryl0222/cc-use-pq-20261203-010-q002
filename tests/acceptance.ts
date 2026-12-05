@@ -28,7 +28,7 @@ const offsets=layerOffsets(partial.bytes);
 const midpoint=Math.floor(partial.packetCount/2);
 const through=partial.bytes.subarray(0,offsets[midpoint]);
 const area={x:3,y:3,width:12,height:7};
-assert.deepEqual(plain(preview(through,area)),plain(preview(partial.bytes,area,midpoint)));
+assert.deepEqual(plain(preview(through,area).raster),plain(preview(partial.bytes,area,midpoint).raster));
 const measurements=progression(partial.bytes,original,[0,midpoint,partial.packetCount]);
 assert.equal(measurements[1].comparison.full.pixels.paired,originalValid);
 assert.equal(compare(original,restored.raster).full.pixels.maxError,0);

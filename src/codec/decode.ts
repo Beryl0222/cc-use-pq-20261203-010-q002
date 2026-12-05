@@ -4,6 +4,10 @@ import { layout, transform } from '../transform/lifting.js';
 import { partition, cursors, type Block } from '../transform/blocks.js';
 import { applyPlane } from './planes.js';
 import { type Archive, type Packet, unpack } from './archive.js';
+import {
+  SUPPORT_JOINT, SUPPORT_NONE, SUPPORT_SIDE, forwardSupportPlane, inverseSupportPlane, labelOf,
+  tallyCodes, type SupportLabel, type SupportTally,
+} from '../transform/evidence.js';
 
 interface BlockState {
   block:Block;
@@ -50,7 +54,18 @@ export function readCoefficients(archive:Archive,packetLimit=archive.packets.len
     const offsets=cursors(item.block,width);
     offsets.forEach((offset,i)=>coefficients[offset]=item.values[i]);
   }
-  return {plan,blocks,coefficients,state};
+  const coefficientSupport=archive.header.evidence?forwardSupportPlane(archive.mask,plan):null;
+  return {plan,blocks,coefficients,state,coefficientSupport};
+}
+
+export interface EvidenceReport {
+  mode:'missing-aware';
+  levels:number;
+  coefficientSupport:Uint8Array;
+  pixelSupport:Uint8Array;
+  blockSupport:SupportTally[];
+  frame:SupportTally;
+  estimated:number[];
 }
 
 export interface Decoded {
@@ -60,26 +75,49 @@ export interface Decoded {
   blockCount:number;
   activeBlocks:number;
   unfinishedBlocks:number;
+  evidence:EvidenceReport|null;
 }
 
 export function fromArchive(archive:Archive,packetLimit=archive.packets.length):Decoded {
-  const {plan,blocks,coefficients,state}=readCoefficients(archive,packetLimit);
+  const {plan,blocks,coefficients,state,coefficientSupport}=readCoefficients(archive,packetLimit);
   const output=transform(coefficients,plan,true);
   const max=(1<<archive.header.depth)-1;
   let clipped=0;
+  const estimated:number[]=[];
   for(let i=0;i<output.length;i++) {
     if(!archive.mask[i]) {
       output[i]=0;
+      estimated.push(i);
     } else if(output[i]<0 || output[i]>max) {
       clipped++;
       output[i]=Math.max(0,Math.min(max,output[i]));
     }
   }
   const {width,height,depth,regions}=archive.header;
+  let evidence:EvidenceReport|null=null;
+  if(coefficientSupport) {
+    const pixelSupport=inverseSupportPlane(coefficientSupport,plan,archive.mask);
+    const blockSupport=blocks.map(item=>tallyCodes(coefficientSupport,cursors(item,width)));
+    evidence={
+      mode:'missing-aware',
+      levels:archive.header.levels,
+      coefficientSupport,
+      pixelSupport,
+      blockSupport,
+      frame:tallyCodes(pixelSupport),
+      estimated,
+    };
+  }
   return {raster:{width,height,depth,regions,pixels:output,valid:archive.mask.slice()},
     clipped,packets:packetLimit,blockCount:blocks.length,activeBlocks:state.size,
-    unfinishedBlocks:[...state.values()].filter(item=>item.last>0).length};
+    unfinishedBlocks:[...state.values()].filter(item=>item.last>0).length,evidence};
 }
+
+export function supportLabel(code:number):SupportLabel {
+  return labelOf(code);
+}
+
+export { SUPPORT_NONE, SUPPORT_SIDE, SUPPORT_JOINT };
 
 export function decode(bytes:Uint8Array,packetLimit?:number):Decoded {
   return fromArchive(unpack(bytes),packetLimit);

@@ -6,6 +6,7 @@ import { maxPlane } from './planes.js';
 export interface Profile {
   levels:number;
   block:number;
+  evidence?:boolean;
 }
 
 export interface Header extends Profile {
@@ -39,7 +40,9 @@ export const maxPackets=1_000_000;
 
 export function readProfile(value:unknown):Profile {
   const row=object(value,'配置');
-  return {levels:integer(row.levels,1,6,'levels'),block:integer(row.block,4,64,'block')};
+  const evidence=row.evidence??false;
+  guard(typeof evidence==='boolean','evidence 必须为布尔值');
+  return {levels:integer(row.levels,1,6,'levels'),block:integer(row.block,4,64,'block'),evidence};
 }
 
 function readHeader(raw:Uint8Array):Header {
@@ -57,7 +60,11 @@ function readHeader(raw:Uint8Array):Header {
 
 export function prefix(raster:Raster,settings:Profile):Uint8Array {
   const {width,height,depth,regions}=raster;
-  const fields:Header={width,height,depth,...settings,regions};
+  // Omit the flag when disabled so legacy and newly packed default archives
+  // stay byte-identical and old builds keep reading them.
+  const fields:Header=settings.evidence
+    ? {width,height,depth,...settings,regions}
+    : {width,height,depth,levels:settings.levels,block:settings.block,regions};
   const header=encoder.encode(JSON.stringify(fields));
   const mask=imageMask(raster);
   const body=new Bytes();

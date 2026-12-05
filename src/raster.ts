@@ -87,13 +87,17 @@ export function parseRaster(value:unknown):Raster {
   return {width,height,depth,pixels:values,valid,regions:parseRegions(record.regions??[],width,height)};
 }
 
-export function plain(raster:Raster) {
+export function plain(raster:Raster,estimated?:number[]) {
+  const marked=estimated?new Set(estimated):null;
   return {
     width:raster.width,
     height:raster.height,
     depth:raster.depth,
     regions:raster.regions,
     pixels:Array.from(raster.pixels,(value,i)=>raster.valid[i]?value:null),
+    // In missing-aware output, fills used only for preview are listed by index.
+    // They stay null in pixels so estimates can never be re-read as observations.
+    estimated:marked?Array.from(marked).sort((a,b)=>a-b):undefined,
   };
 }
 

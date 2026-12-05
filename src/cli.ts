@@ -17,15 +17,15 @@ import { distribute,readShots } from './review/contact.js';
 
 const maxJson=40*1024*1024;
 const commands={
-  pack:'--image FILE --out FILE [--levels N --block N --budget BYTES]',
+  pack:'--image FILE --out FILE [--levels N --block N --budget BYTES --evidence]',
   decode:'--archive FILE [--packets N --out FILE]',
   inspect:'--archive FILE [--rect X,Y,W,H]',
   preview:'--archive FILE --rect X,Y,W,H [--packets N --out FILE]',
   quality:'--image FILE --archive FILE [--packets N]',
   progress:'--image FILE --archive FILE --stages N,N',
-  spectrum:'--image FILE [--levels N --block N]',
+  spectrum:'--image FILE [--levels N --block N --evidence]',
   profiles:'--image FILE --config FILE --budget BYTES',
-  distribute:'--shots FILE --out FILE --budget BYTES [--levels N --block N]',
+  distribute:'--shots FILE --out FILE --budget BYTES [--levels N --block N --evidence]',
   extract:'--bundle FILE --offset N --length N --out FILE',
   trim:'--archive FILE --packets N --out FILE',
   save:'--catalog DIR --archive FILE --id ID --caption TEXT',
@@ -43,16 +43,30 @@ const commands={
 class Args {
   readonly command:string;
   private readonly options=new Map<string,string>();
+  private readonly flags=new Set<string>();
 
   constructor(raw:string[]) {
     this.command=raw[0]??'--help';
-    for(let i=1;i<raw.length;i+=2) {
+    for(let i=1;i<raw.length;i++) {
       const label=raw[i];
+      guard(/^--[a-z]+$/.test(label),'选项格式无效 '+label);
       const value=raw[i+1];
-      guard(/^--[a-z]+$/.test(label) && typeof value==='string' && value.length>0 &&
-        !value.startsWith('--') && !this.options.has(label),'选项缺少值或重复 '+label);
+      if(value===undefined || value.startsWith('--')) {
+        guard(!this.flags.has(label) && !this.options.has(label),'选项重复 '+label);
+        this.flags.add(label);
+        continue;
+      }
+      guard(typeof value==='string' && value.length>0 && !value.startsWith('--') &&
+        !this.options.has(label),'选项缺少值或重复 '+label);
       this.options.set(label,value);
+      i++;
     }
+  }
+
+  flag(flag:string):boolean {
+    const on=this.flags.has(flag);
+    this.flags.delete(flag);
+    return on;
   }
 
   take(flag:string,otherwise?:string):string {
@@ -78,7 +92,8 @@ class Args {
   }
 
   done():void {
-    guard(this.options.size===0,'未知选项 '+[...this.options.keys()].join('、'));
+    guard(this.options.size===0 && this.flags.size===0,
+      '未知选项 '+[...this.options.keys(),...this.flags].join('、'));
   }
 }
 
@@ -102,7 +117,8 @@ function archive(args:Args) {
 }
 
 function profile(args:Args) {
-  return readProfile({levels:args.number('--levels',3),block:args.number('--block',16)});
+  return readProfile({levels:args.number('--levels',3),block:args.number('--block',16),
+    evidence:args.flag('--evidence')});
 }
 
 function figures(value:string):number[] {
@@ -166,7 +182,8 @@ export function run(raw:string[]):unknown {
       const packets=args.number('--packets');
       const out=args.take('--out','');
       args.done();
-      return emitImage(out,plain(decode(data,packets).raster));
+      const decoded=decode(data,packets);
+      return emitImage(out,plain(decoded.raster,decoded.evidence?.estimated));
     }
     case 'inspect': {
       const data=archive(args);
@@ -182,14 +199,16 @@ export function run(raw:string[]):unknown {
       const out=args.take('--out','');
       args.done();
       const {width,height}=unpack(data).header;
-      return emitImage(out,plain(preview(data,rectangle(rawArea,width,height),packets)));
+      const result=preview(data,rectangle(rawArea,width,height),packets);
+      return emitImage(out,plain(result.raster,result.estimated??undefined));
     }
     case 'quality': {
       const image=raster(args);
       const data=archive(args);
       const count=args.number('--packets');
       args.done();
-      return compare(image,decode(data,count).raster);
+      const decoded=decode(data,count);
+      return compare(image,decoded.raster,image.regions,decoded.evidence);
     }
     case 'progress': {
       const image=raster(args);

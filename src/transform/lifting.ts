@@ -8,7 +8,7 @@ export interface Band extends Rect {
   index:number;
 }
 
-interface Level {
+export interface Level {
   width:number;
   height:number;
   lowWidth:number;

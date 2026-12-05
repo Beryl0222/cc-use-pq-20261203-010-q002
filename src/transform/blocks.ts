@@ -1,6 +1,7 @@
 
 import { type Band, type Layout, stencil } from './lifting.js';
 import { integer, intersects, type Priority, type Rect } from '../raster.js';
+import { emptyTally, tallyCodes, type SupportTally } from './evidence.js';
 
 export interface Block extends Rect {
   id:number;
@@ -47,6 +48,7 @@ export interface BlockSummary {
   meanAbs:number;
   protectedBy:string[];
   multiplier:number;
+  support:SupportTally;
 }
 
 export function impact(block:Block,regions:Priority[]) {
@@ -54,7 +56,8 @@ export function impact(block:Block,regions:Priority[]) {
   return {protectedBy:matches.map(area=>area.id),multiplier:Math.max(1,...matches.map(area=>area.weight))};
 }
 
-export function summarize(block:Block,stride:number,coefficients:Int32Array,regions:Priority[]):BlockSummary {
+export function summarize(block:Block,stride:number,coefficients:Int32Array,regions:Priority[],
+                          support?:Uint8Array):BlockSummary {
   let peak=0;
   let energy=0;
   let nonzero=0;
@@ -67,7 +70,8 @@ export function summarize(block:Block,stride:number,coefficients:Int32Array,regi
     absolute+=value;
     nonzero+=Number(value!==0);
   }
-  return {block:block.id,coefficients:points.length,peak,energy,nonzero,meanAbs:absolute/points.length,...impact(block,regions)};
+  return {block:block.id,coefficients:points.length,peak,energy,nonzero,meanAbs:absolute/points.length,
+    ...impact(block,regions),support:support?tallyCodes(support,points):emptyTally()};
 }
 
 export function topBit(value:number):number {

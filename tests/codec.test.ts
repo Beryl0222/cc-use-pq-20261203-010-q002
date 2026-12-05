@@ -164,7 +164,7 @@ test('local preview has exactly the same samples as a crop from the full selecte
   const area={x:2,y:4,width:9,height:9};
   const cut=Math.floor(packed.packetCount/4);
   const full=decode(packed.bytes,cut).raster;
-  const local=preview(packed.bytes,area,cut);
+  const local=preview(packed.bytes,area,cut).raster;
   for(let y=0;y<local.height;y++) {
     for(let x=0;x<local.width;x++) {
       const i=y*local.width+x;

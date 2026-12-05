@@ -3,6 +3,7 @@ import { integer, guard, type Raster } from '../raster.js';
 import { layout, transform } from '../transform/lifting.js';
 import { cursors, partition, summarize, topBit, type Block, type BlockSummary } from '../transform/blocks.js';
 import { fillValues } from '../raster.js';
+import { forwardSupportPlane } from '../transform/evidence.js';
 import { Bytes } from './bits.js';
 import { maxArchiveBytes, maxPackets, prefix, readProfile, wire, type Profile } from './archive.js';
 import { encodePlane, maxPlane } from './planes.js';
@@ -80,8 +81,8 @@ function makePending(block:Block,guide:BlockSummary,values:Int32Array,plane:numb
   return {block,guide,values,plane,bytes,gain,rank};
 }
 
-function startup(block:Block,coefficients:Int32Array,raster:Raster):Pending|null {
-  const guide=summarize(block,raster.width,coefficients,raster.regions);
+function startup(block:Block,coefficients:Int32Array,raster:Raster,support?:Uint8Array):Pending|null {
+  const guide=summarize(block,raster.width,coefficients,raster.regions,support);
   const plane=topBit(guide.peak);
   guard(plane<=maxPlane,'变换系数超出封装支持的位宽');
   if(plane<0) {
@@ -108,13 +109,14 @@ export function encode(raster:Raster,configuration:Profile,budget=maxArchiveByte
   guard(begin.length<=budget,'字节额度无法容纳有效像素和配置');
   const plan=layout(raster.width,raster.height,profile.levels);
   const values=transform(fillValues(raster),plan);
+  const support=profile.evidence?forwardSupportPlane(raster.valid,plan):undefined;
   const blocks=partition(plan,profile.block);
   const writer=new Bytes();
   writer.append(begin);
   const queue=new Queue();
   let nonzero=0;
   for(const block of blocks) {
-    const item=startup(block,values,raster);
+    const item=startup(block,values,raster,support);
     if(item) {
       nonzero++;
       queue.add(item);
